@@ -1,6 +1,6 @@
 The TCP connection
 ------------
-The extension's `run` function listen for incoming TCP connections, and for each connected [client](https://github.com/AIMotionLab-SZTAKI/skybrush-ext-aimotionlab/wiki/The-TCP-client) start a task running the function `self.TCP_Server(self, server_stream)`:
+The extension's `run` function listen for incoming TCP connections, and for each connected [client](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/A-TCP-Client:-Palko-Demo) start a task running the function `self.TCP_Server(self, server_stream)`:
 ```python
 await trio.serve_tcp(self.TCP_Server, TCP_PORT)
 ```
