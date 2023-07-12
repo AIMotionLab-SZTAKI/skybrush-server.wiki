@@ -2,7 +2,7 @@
 - [Anatomy of an extension](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Anatomy-of-an-extension)
 - [Extension metadata and dependencies](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Extension-metadata-and-dependencies)
 - [Accessing core server components from an extension](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Accessing-core-server-components-from-an-extension)
-- [Extension overview](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/AIMoitonla-extension-overview)
+- [Extension overview](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/AIMoitonlab-extension-overview)
 - [Broadcasting passive objects' pose to the crazyflie drones](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Broadcasting-passive-objects'-pose-to-the-crazyflie-drones)
 - [Handling TCP commands & uploading custom trajectories](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Handling-TCP-commands-&-uploading-custom-trajectories)
 - [The TCP client](https://github.com/AIMotionLab-SZTAKI/skybrush-ext-aimotionlab/wiki/The-TCP-client)
