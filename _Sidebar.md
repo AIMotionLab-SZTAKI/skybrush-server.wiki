@@ -5,4 +5,4 @@
 - [Extension overview](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/AIMoitonlab-extension-overview)
 - [Broadcasting passive objects' pose to the crazyflie drones](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Broadcasting-passive-objects'-pose-to-the-crazyflie-drones)
 - [Handling TCP commands & uploading custom trajectories](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Handling-TCP-commands-&-uploading-custom-trajectories)
-- [The TCP client](https://github.com/AIMotionLab-SZTAKI/skybrush-ext-aimotionlab/wiki/The-TCP-client)
+- [A TCP Client](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/A-TCP-Client:-Palko-Demo)
