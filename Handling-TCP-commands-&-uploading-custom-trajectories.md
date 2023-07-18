@@ -58,7 +58,7 @@ async def establish_connection_with_handler(drone_id: str):
     else:
         return None
 ```
-When a TCP socket connection is made, the client sends a request for a handler for its associated drone. The server checks the available IDs and if the drone is in its object registry, but has not had a handler designated yet, does so and sends an acknowledgement back. If at any issues occur, the server sends an acknowledgement with the ID '00' instead to indicate that a drone handler couldn't be made.
+When a TCP socket connection is made, the client sends a request for a handler for its associated drone. The server checks the available IDs and if the drone is in its object registry, but has not had a handler designated yet, it does so and sends an acknowledgement back. If any issues occur, the server sends an acknowledgement with the ID '00' instead to indicate that a drone handler couldn't be made.
 
 The DroneHandler's functionality
 ------------------------------------
@@ -89,7 +89,7 @@ The DroneHandler's main responsibility is to listen on its associated port for c
 ```
 Each instance of `listen` will run in the nursery of the instance of `establish_drone_handler` that called it, meaning that while all sockets are being listened to at the same time, for each socket, commands are carried out sequentially.  
 
-Incoming commands are parsed to separate the argument from the command. The commands known by the server are stored in the `tcp_command_dict` along the information of whether they require an argument or not (for example, the command `takeoff` requires a height as its argument, but the command `land` doesn't).
+Incoming commands are parsed to separate the argument from the command. The commands known by the server are stored in the `tcp_command_dict` along with the information of whether they require an argument or not (for example, the command `takeoff` requires a height as its argument, but the command `land` doesn't).
 The currently recognised commands are the following
 - takeoff: takes off to a certain height if not airborne
 - land: lands the drone if airborne
@@ -97,7 +97,7 @@ The currently recognised commands are the following
 - upload: writes a trajectory to the drone's trajectory memory
 - starts: signals the drone to start traversing a previously uploaded trajectory
 
-The takeoff, hover, start and land commands are fairly simple, but the upload and start commands deserve an explanation. 
+Once a command is successfully processed, an acknowledgement is sent to the client. It is the responsibility of the client to wait for this response and not send any new commands until the last one is acknowledged. The takeoff, hover, start and land commands are fairly simple, but the process of uploading a trajectory deserve an explanation. 
 
 The process of uploading a trajectory
 ------------------------------------
@@ -119,5 +119,41 @@ There are two steps to uploading the trajectory to the drone: transmitting the t
             self.transmission_active = False  # then signal that the transmission has ended
             self.log.info(f"drone{self.uav.id}: Transmission of trajectory finished.")
 ```
+Commands coming on the TCP port have a set construction: `b'CMDSTART_command_arg(optional)_EOF'`. When it comes to the upload command, in the argument's stead is the trajectory as if it were read from a json file. In the case of large trajectories, it is possible that the command gets split into two TCP messages. For this reason, in `handle_transmission`, the server keeps receiving data and appending it to the trajectory until it finds the required `b'_EOF'`. This is also the reason we don't just handle the trajectory as a regular argument: it may be split in the middle.
 
+Once the transmission is complete, the trajectory is ready to be uploaded using the `write_safely` function. The drone's memory is partitioned so that we can upload a new trajectory while the current one is under way. The drone has 4096 bytes' worth of memory by default, although we may increase that to 8 kbytes instead. Any number of trajectories can be defined here, and given an ID with which they can be started. 
+- We shall leave open the possibility for the show framework of the skybrush server to be utilized, for the ease of use it provides in the Skybrush Live, as well as its convenient gui. The show framework doesn't actually ask which trajectory the drone is traversing, meaning that it will handle the drone's error messages/emergency landings/low battery state/etc; without caring which trajectory we are using 'under the hood'. This means we can dispatch a takeoff trajectory via skybrush live and then switch over to our own trajectory using TCP commands.
+- In the trajectory memory, two partitions are maintained for two separate trajectories. One is going to be the active trajectory we are traversing at a given moment in time, the other is the partition where we are uploading the new upcoming trajectory. This is to avoid writing the 'online' trajectory.
+- In addition, two lightweight partitions shall be maintained:
+   - One for the storing of the 'dummy' trajectory that we initially start the skybrush show with, and includes a takeoff segment
+   - A fallback hover trajectory
+- The size and address of these partitions is kept in skybrushd.jsonc. If the trajectory memory of the crazyflie is increased, the partitions ought to be modified to be up to date. The two larger partitions where the actual custom trajectories are going to be uploaded have IDs 2 and 3, so we can swap between them like so: `Active_traj_ID = 5 - Active_traj_ID`
 
+To properly maintain these partitions, we only write to the drone's memory using the `write_safely` function, which returns a tuple signaling whether the writing was successful (did the trajectory fit into the intended partition), and where the trajectory begins in the memory:
+```python
+    async def write_safely(self, traj_id: int, handler, data) -> Tuple[bool, Union[int, None]]:
+        # Function to upload trajectories to the drone while keeping each trajectory confined to its allotted partition.
+        # Check the configuration: For a particular trajectory ID, what is the starting address of the allowed
+        # partition, and what's its size? Return with info about whether the trajectory fits into the partition, and the
+        # start address. This start address will be slightly different from the beginning of the partition, because the
+        # data written to the partition will begin with the checksum, and only then does the trajectory data begin.
+        start_addr = self.memory_partitions[traj_id]["start"]
+        allowed_size = self.memory_partitions[traj_id]["size"]
+        checksum_length = len(crc32(data))
+        self.log.info(f"drone{self.uav.id}: Checksum length: {checksum_length}, data length: {len(data)}, allowed size: {allowed_size}")
+        if (len(data) + checksum_length <= allowed_size) and traj_id != self.active_traj_ID:
+            with trio.move_on_after(2.5):
+                while True:
+                    try:
+                        checksum_length = await write_with_checksum(handler, start_addr, data, only_if_changed=True)
+                        self.log.info(f"drone{self.uav.id}: Wrote trajectory to address {start_addr}")
+                        return True, start_addr + checksum_length
+                    except Exception as exc:
+                        self.log.warning(f"drone{self.uav.id}: Couldn't write because of this exception: {exc!r}. "
+                                         f"Trying again in 0.05 second.")
+                        await sleep(0.05)
+            self.log.warning(f"drone{self.uav.id}: Moved on after 2.5 second of trying to write trajectory. Landing.")
+
+        return False, None
+```
+In addition to making sure that the trajectory is written to the proper spot, the function checks the trajectory's length as well. Occasionally, the function `write_with_checksum`, imported from the aiocflib package will throw a TimeoutError. In this case, we try to upload again, until we exceed 2.5 seconds, at which point the trajectory is considered corrupted, and the drone is made to land.
