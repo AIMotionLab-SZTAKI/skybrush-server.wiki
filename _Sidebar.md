@@ -1,5 +1,5 @@
 # Table of contents
 - [Home](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki)
 - [Broadcasting passive objects' pose to the crazyflie drones](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Broadcasting-passive-objects'-pose-to-the-crazyflie-drones)
-- [TCP Server](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Handling-TCP-commands-&-uploading-custom-trajectories)
+- [TCP Server](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/TCP-Server)
 - [A TCP Client](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/A-TCP-Client:-Palko-Demo)
