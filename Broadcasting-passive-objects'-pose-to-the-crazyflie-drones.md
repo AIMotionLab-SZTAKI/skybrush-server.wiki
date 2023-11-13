@@ -1,3 +1,44 @@
+As mentioned in [the wiki's intro page](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki#accessing-core-server-components-from-an-extension), your extension can import other extensions' API. This is exactly what we do with the "signals" extension: we import whatever functions it exports.
+```python
+signals = self.app.import_api("signals")
+```
+Looking at src/server/ext/signals.py, we see that there are two functions that this extension exports, one to create a signal, and one to subscribe to the signal:
+```python
+exports = {"get": get_signal, "use": use_signals}
+```
+The "motion_capture" extension uses `get()` to create a signal that gets emitted when a motion capture frame is received (in src/server/ext/motion_capture/extension.py):
+```python
+signal = app.import_api("signals").get("motion_capture:frame")
+```
+`signals.use` has to be passed a dictionary of signal names and functions, and returns a context manager with the signals. In order to make it possible for us to later have several nested context managers, we use an `ExitStack`, and enter the mentioned context manager like so:
+```python
+with ExitStack() as stack:
+    # create a dedicated mocap frame handler
+    frame_handler = AiMotionMocapFrameHandler(broadcast, port, channel)
+    # subscribe to the motion capture frame signal
+    async with trio.open_nursery() as nursery:
+        stack.enter_context(
+            signals.use(
+                {
+                    "motion_capture:frame": partial(
+                        self._on_motion_capture_frame_received,
+                        handler=frame_handler,
+                        nursery=nursery
+                    ),
+                    "show:upload": self._on_show_upload,
+                    "show:start": partial(
+                        self._on_show_start,
+                        nursery=nursery),
+                }
+            )
+        )
+        for port, func in self.port_features.items():
+            nursery.start_soon(partial(trio.serve_tcp, handler=func, port=port, handler_nursery=nursery))
+```
+We have not mentioned the use for the last two lines of code; they are discussed in a [different wiki page](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/TCP-Server). Their relevance is merely this: `trio.serve_tcp()` doesn't return. If it did, `nursery` and `stack` would close, and whatever context handlers were stored in `stack` would be lost. Simply put, we would unsubscribe from our signal. If we didn't have this function call at this spot, we would need to call another infinite function, such as `trio.sleep_forever()`.
+When calling `signals.use()`, we provided a dictionary where the values were functions. These are the functions that get called when the signal is received. These functions must take a positional argument (sender), and whatever keyword arguments the signal specifies. In the case of "motion_capture:frame", this keyword argument is "frame" (as can be determined from src/server/ext/motion_capture/extension.py). The partial function `partial(self._on_motion_capture_frame_received, handler=frame_handler, nursery=nursery)` calls `_on_motion_capture_frame_received` with the arguments `handler` and `nursery` already set, so that its signature matches the requirements. This function adds the 
+
+
 The extension's `run` method subscribes to the signal that gets raised when we receive a motion capture frame from the optitrack system.  
 We do this by entering the context manager `signals.use`. In this context, when we receive the signal, the function `partial(self._on_motion_capture_frame_received, handler=frame_handler, nursery=nursery)` gets called. 
 ```python
