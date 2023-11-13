@@ -10,7 +10,7 @@ The "motion_capture" extension uses `get()` to create a signal that gets emitted
 ```python
 signal = app.import_api("signals").get("motion_capture:frame")
 ```
-`signals.use` has to be passed a dictionary of signal names and functions, and returns a context manager with the signals. In order to make it possible for us to later have several nested context managers, we use an `ExitStack`, and enter the mentioned context manager like so:
+`signals.use` has to be passed a dictionary of signal names and functions, and returns a context manager with the signals. As we can see from the code below, in the aimotionlab extension, we subscribe to three signals: "motion_capture:frame", "show:upload" and "show:start". In order to make it possible for us to later have several nested context managers, we use an `ExitStack`, and enter the mentioned context manager like so:
 ```python
 with ExitStack() as stack:
     # create a dedicated mocap frame handler
