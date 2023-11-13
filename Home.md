@@ -1,1 +1,76 @@
-Welcome to the Wiki page for SZTAKI's experimental fork of the Skybrush server. For installation and basic setup, see the [readme file](https://github.com/AIMotionLab-SZTAKI/skybrush-server/blob/main/README.md). This Wiki page contains information regarding the inner workings of the server where it differs from the stock Skybrush server, and in particular the AIMotionlab extension.
+# AIMotionlab Skybrush Extension
+Welcome to the Wiki page for SZTAKI's experimental fork of the Skybrush server. For installation and basic setup, see the [readme file](https://github.com/AIMotionLab-SZTAKI/skybrush-server/blob/main/README.md). This Wiki page contains information regarding the inner workings of the server where it differs from the stock Skybrush server, and in particular the AIMotionlab extension. 
+Before reading this wiki, you might want to also read [trio's documentation](https://trio.readthedocs.io/en/stable/index.html), as the Skybrush server relies heavily on this package, to handle asynchronous programming.
+
+# Extension metadata and dependencies
+Extension metadata (such as its description, configuration schema and so on)
+and the list of other extensions that the extension depends on must be listed
+in the `__init__.py` file of the extension in top-level variables named
+`description`, `schema`, `dependencies` and so on. Refer to the sample
+`__init__.py` file provided in the aimotionlab extension for more information.
+
+# Anatomy of an extension
+A Skybrush extension is usually a class derived from the `Extension` base
+class, with an asynchronous `run()` method that gets invoked by the server
+when the extension is loaded. The function receives three parameters:
+
+- `app`, which is the global Skybrush Server app object of type
+  `flockwave.server.app.SkybrushServer`.
+
+- `configuration`, which is a dictionary holding the keys and values specified
+  in the configuration of the extension in `sktybrushd.jsonc`
+
+- `logger`, which is a standard Python logger object (from the `logging` module)
+  that you can use from your extension to print into the server logs.
+
+The base class also provides additional _synchronous_ hook functions that you
+may use, but all of these are optional:
+
+- `configure()` is invoked _before_ the extension is loaded and receives the
+  configuration object only. You may use this to pre-process the configuration
+  object and set instance variables based on it so you don't need to pollute
+  `run()` with configuration-related things.
+
+- `teardown()` is invoked when the extension is unloaded by the user, after the
+   task corresponding to `run()` was already cancelled.
+
+- `spinup()` is invoked when the first client connects to the server; you can
+  use this to implement extensions that perform certain functions only when
+  there are connected clients.
+
+- `spindown()` is invoked when the last client disconnects from the server.
+
+The `run()` method of the extension is a single asynchronous task that runs in
+the top-level task group of the server, in a protected `try..catch` block to
+ensure that exceptions raised from the extension do not crash the entire server.
+However, typically you will want to run multiple asynchronous tasks from an
+extension. You can enter the `use_nursery()` context manager from the main
+task of the extension to open a Trio _nursery_ (i.e. an asynchronous task group),
+and then you can call the `run_in_background()` method of the extension class
+to spawn additional tasks in this nursery. The nursery will wait for all the
+spawned tasks to complete. Note that if `run()` returns, your instance of your
+extension will be destroyed. If you want your extension to run perpetually while
+the server is live, ensure that `run()` never returns.
+A short extension that spawns two tasks that will
+log to the same common logger is as follows:
+
+```python
+from trio import sleep
+
+class MyExtension(Extension):
+   async def first_task(self, logger):
+      while True:
+         logger.info("First task")
+         await sleep(2)
+
+   async def second_task(self, logger):
+      while True:
+         logger.info("Second task")
+         await sleep(3)
+
+   async def run(self, app, configuration, logger):
+      async with self.use_nursery():
+         self.run_in_background(self.first_task, logger)
+         self.run_in_background(self.second_task, logger)
+```
+
