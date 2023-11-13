@@ -36,70 +36,12 @@ with ExitStack() as stack:
             nursery.start_soon(partial(trio.serve_tcp, handler=func, port=port, handler_nursery=nursery))
 ```
 We have not mentioned the use for the last two lines of code; they are discussed in a [different wiki page](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/TCP-Server). Their relevance is merely this: `trio.serve_tcp()` doesn't return. If it did, `nursery` and `stack` would close, and whatever context handlers were stored in `stack` would be lost. Simply put, we would unsubscribe from our signal. If we didn't have this function call at this spot, we would need to call another infinite function, such as `trio.sleep_forever()`.
-When calling `signals.use()`, we provided a dictionary where the values were functions. These are the functions that get called when the signal is received. These functions must take a positional argument (sender), and whatever keyword arguments the signal specifies. In the case of "motion_capture:frame", this keyword argument is "frame" (as can be determined from src/server/ext/motion_capture/extension.py). The partial function `partial(self._on_motion_capture_frame_received, handler=frame_handler, nursery=nursery)` calls `_on_motion_capture_frame_received` with the arguments `handler` and `nursery` already set, so that its signature matches the requirements. This function adds an `AiMotionMocapFrameHandler` object's `notify_frame` method to the nursery. It's worth noting that simply calling the function seems simpler, however, the function invoked upon receiving a signal has to be synchronous, while `notify_frame` function is asynchronous. There are two ways to call an asynchronous function from a synchronous function:
--trio.run
--nursery.start_soon
+When calling `signals.use()`, we provided a dictionary where the values were functions. These are the functions that get called when the signal is received. These functions must take a positional argument (sender), and whatever keyword arguments the signal specifies. In the case of "motion_capture:frame", this keyword argument is "frame" (as can be determined from src/server/ext/motion_capture/extension.py). The partial function `partial(self._on_motion_capture_frame_received, handler=frame_handler, nursery=nursery)` calls `_on_motion_capture_frame_received` with the arguments `handler` and `nursery` already set, so that its signature matches the requirements. This function adds an `AiMotionMocapFrameHandler` object's `notify_frame` method to the nursery. It's worth noting that simply calling the function seems simpler, however, the function invoked upon receiving a signal has to be synchronous, while the `notify_frame` function is asynchronous. There are two ways to call an asynchronous function from a synchronous function:
+- trio.run
+- nursery.start_soon
 However, trio.run cannot be called from an asynchronous context, which this is (since everything is taking place in the extension's asynchronous`run` method.
 
-
-
-The extension's `run` method subscribes to the signal that gets raised when we receive a motion capture frame from the optitrack system.  
-We do this by entering the context manager `signals.use`. In this context, when we receive the signal, the function `partial(self._on_motion_capture_frame_received, handler=frame_handler, nursery=nursery)` gets called. 
-```python
-with ExitStack() as stack:
-    # create a dedicated mocap frame handler
-    frame_handler = AiMotionMocapFrameHandler(broadcast, port, channel)
-    # subscribe to the motion capture frame signal
-    async with trio.open_nursery() as nursery:
-        stack.enter_context(
-            signals.use(
-                {
-                    "motion_capture:frame": partial(
-                        self._on_motion_capture_frame_received,
-                        handler=frame_handler,
-                        nursery=nursery
-                    )
-                }
-            )
-        )
-    )
-    await trio.serve_tcp(self.establish_drone_handler, TCP_PORT, handler_nursery=nursery)
-```
-We make sure to not exit the context by calling a function that doesn't ever return normally (like `await sleep_forever()` or the tcp server function). The function `partial(self._on_motion_capture_frame_received, handler=frame_handler, nursery=nursery)` is a so-called partial function, that calls `self._on_motion_capture_frame_received` with the keyword argument `handler` set to `frame_handler` and the keyword argument 'nursery' set to the current nursery, so that only the rest of the arguments need to be set. `self._on_motion_capture_frame_received`  looks like this by default:
-```python
-def _on_motion_capture_frame_received(
-        self,
-        sender,
-        *,
-        frame: "MotionCaptureFrame",
-        handler: AiMotionMocapFrameHandler,
-        nursery: trio.Nursery
-) -> None:
-    crazyflies: List[Crazyflie] = self._crazyflies()
-    nursery.start_soon(handler.notify_frame, frame, crazyflies)
-```
-So when `handler` and `nursery` are not required arguments (since they are hard-wired when called through the partial function), it now takes one positional argument (`sender`) and one keyword argument (`frame`). This is the required signature for the function passed to `signals.use()`: it has one mandatory positional argument, which is `sender`, and in addition, it may have additional keyword arguments, which are dependant on the signal. For the `motioncapture:frame` signal, we have a keyword argument `frame`, as can be determined from the motion_capture extension, where this signal is sent out:
-```python
-....
-signal = app.import_api("signals").get("motion_capture:frame")
-try:
-    limiter = FrameRateLimiter(fps_limit)
-    name_remapping = NameRemapping.from_configuration(
-        configuration.get("mapping", {})
-    )
-    async with aclosing(limiter.iter_frames()) as gen:
-        async for frame in gen:
-            matched_items: List[MotionCaptureFrameItem] = []
-            for item in frame.items:
-                remapped_name = name_remapping(item.name)
-                if remapped_name is not None:
-                    item.name = remapped_name
-                    matched_items.append(item)
-             frame.items = matched_items
-             signal.send(frame=frame)  # This line shows that we need a frame keyword argument
-....
-```
-So this way the partial function satisfies the requirements for the function invoked for the signal, and the `handler.notify_frame(frame)` function gets put into the nursery. Its code is found in the handler.py file. The frame handler is a `AiMotionMocapFrameHandler` type object, to which the broadcast function is passed. This broadcast function is imported from the crazyflie extension, because it requires a `connection` object, which is the purview of the crazyflie extension. This means that the crazyflie extension has to export an API that includes this function:
+The frame handler is a `AiMotionMocapFrameHandler` type object, its implementation is found in src/flockwave/server/ext/aimotionlab/frame_handler.py. It gets initialized with the broadcast function, which is imported from the crazyflie extension. This means that the crazyflie extension has to export an API that includes this function:
 ```python
 class CrazyflieDronesExtension(UAVExtension[CrazyflieDriver]):
     """Extension that adds support for Crazyflie drones."""
