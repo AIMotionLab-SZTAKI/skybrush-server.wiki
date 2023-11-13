@@ -1,6 +1,5 @@
 # Table of contents
-- [Anatomy of an extension](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Anatomy-of-an-extension)
-- [Extension metadata and dependencies](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Extension-metadata-and-dependencies)
+- [Home](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki)
 - [Accessing core server components from an extension](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Accessing-core-server-components-from-an-extension)
 - [Extension overview](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/AIMoitonlab-extension-overview)
 - [Broadcasting passive objects' pose to the crazyflie drones](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Broadcasting-passive-objects'-pose-to-the-crazyflie-drones)
