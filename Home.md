@@ -110,4 +110,7 @@ available to you; the most frequently used properties and methods of the
   application by its ID. It receives a string ID and returns an object derived
   from the `flockwave.server.model.UAV` class, or `None` if the UAV with the
   given ID is not registered in the app.
-
+# About the aimotionlab extension
+The AIMotionlab extension is responsible for several SZTAKI related features. You can read about each in its own wiki page:
+- Parsing the pose of non-uav objects (not found in `app.object_registry`), and broadcasts them to the crazyflies: [Broadcasting passive objects' pose to the crazyflie drones](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Broadcasting-passive-objects'-pose-to-the-crazyflie-drones)
+- Provides a TCP interface to send commands to uavs from scripts: [TCP Server](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/TCP-Server)
