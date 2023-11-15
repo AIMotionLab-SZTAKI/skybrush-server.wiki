@@ -1,5 +1,5 @@
 # AIMotionlab Skybrush Extension
-Welcome to the Wiki page for SZTAKI's experimental fork of the Skybrush server. For installation and basic setup, see the [readme file](https://github.com/AIMotionLab-SZTAKI/skybrush-server/blob/main/README.md). This Wiki page contains information regarding the inner workings of the server where it differs from the stock Skybrush server, and in particular the AIMotionlab extension. 
+Welcome to the Wiki page for SZTAKI's experimental fork of the Skybrush server. For installation and basic setup, see the [readme file](https://github.com/AIMotionLab-SZTAKI/skybrush-server/blob/main/README.md). This Wiki page contains information regarding the inner workings of the server [where it differs from the stock Skybrush server](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Changes-from-stock-Skybrush), and in particular the AIMotionlab extension. 
 Before reading this wiki, you might want to also read [trio's documentation](https://trio.readthedocs.io/en/stable/index.html), as the Skybrush server relies heavily on this package, to handle asynchronous programming. This wiki supposes you're already familiar with trio. 
 
 # Extension metadata and dependencies
