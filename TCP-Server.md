@@ -25,3 +25,11 @@ async def _broadcast(self, stream: trio.SocketStream, *, port: int):
 The extension has a dictionary where port numbers are mapped to lists of `trio.SocketStream` type objects. Whenever a client connects to a broadcast port, its stream object (which `trio.serve_tcp` creates automatically when launching the instance of the callable) is appended to the appropriate list. Should the client disconnect, the stream object is similarly removed. When data is received on this stream, it is automatically sent to all the other streams in the list. An added bonus is the ability to process the data, should we need to (this wouldn't be possible if the communication between the client scripts happened outside of the extension).
 Put simply, every time a script sends data to a broadcast port, every other client connected also receives the data.
 
+## establish_drone_handler
+When a client script wants to communicate with actual drones, it needs to connect to a port which has the callable `establish_drone_handler`. When a client connects to such a port, this function handles the initialization of a `DroneHandler` object. The client is required to send a request to be granted a handler. The request should be a bytes-type object like so: `b'REQ_X'` where X is the ID of the drone. The extension then replies with an acknowledgement:
+- If the drone already has a handler associated with it, is not in the client registry or the request couldn't be parsed into the pattern above, the acknowledgement will be `b'ACK_00'`, which signals failure to establish a handler
+- If the drone is eligible for a handler, the acknowledgement will be `b'ACK_X'` in keeping with the request, and a `DroneHandler` will be appended to `drone_handlers`. In `establish_drone_handler`, the handler's `listen()` method runs in an infinite loop to listen for incoming messages as described in the next chapter. Should the connection with the client script break, `listen()` returns and the handler is removed from the list of handlers.
+
+Note, that for each drone that we want to command, a separate client is connected to the port, and a `trio.SocketStream` is created. This means that the extension doesn't need to parse a client message to determine the drone it's directed at: each `DroneHandler` only receives messages meant for the drone it's responsible for.
+
+## DroneHandler
