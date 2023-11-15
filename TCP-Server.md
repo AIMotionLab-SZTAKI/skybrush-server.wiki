@@ -30,6 +30,26 @@ When a client script wants to communicate with actual drones, it needs to connec
 - If the drone already has a handler associated with it, is not in the client registry or the request couldn't be parsed into the pattern above, the acknowledgement will be `b'ACK_00'`, which signals failure to establish a handler
 - If the drone is eligible for a handler, the acknowledgement will be `b'ACK_X'` in keeping with the request, and a `DroneHandler` will be appended to `drone_handlers`. In `establish_drone_handler`, the handler's `listen()` method runs in an infinite loop to listen for incoming messages as described in the next chapter. Should the connection with the client script break, `listen()` returns and the handler is removed from the list of handlers.
 
+If a script is in the appropriate network, connects to the appropriate IP and TCP Port and handles the request and acknowledgement messages correctly, it can be written in any language, and do any number of other tasks, since the only connection it has with the "aimotionlab" extension is through the standard TCP interface. An example of connecting to the port is as follows:
+```python
+async def establish_connection_with_handler(drone_id: str):
+    drone_stream: trio.SocketStream = await trio.open_tcp_stream("127.0.0.1", PORT)
+    await sleep(0.01)
+    request = f"REQ_{drone_id}"
+    print(f"Requesting handler for drone {drone_id}")
+    await drone_stream.send_all(request.encode('utf-8'))
+    acknowledgement: bytes = await drone_stream.receive_some()
+    if acknowledgement.decode('utf-8') == f"ACK_{drone_id}":
+        print(f"successfully created server-side handler for drone {drone_id}")
+        return drone_stream
+    else:
+        return None
+
+...
+
+socket: trio.SocketStream = await establish_connection_with_handler(drone) # send drone commands on this socket
+``` 
+
 Note, that for each drone that we want to command, a separate client is connected to the port, and a `trio.SocketStream` is created. This means that the extension doesn't need to parse a client message to determine the drone it's directed at: each `DroneHandler` only receives messages meant for the drone it's responsible for.
 
 ## DroneHandler
