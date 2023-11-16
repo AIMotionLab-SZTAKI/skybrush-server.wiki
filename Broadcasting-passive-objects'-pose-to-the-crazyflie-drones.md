@@ -2,7 +2,7 @@ As mentioned in [the wiki's intro page](https://github.com/AIMotionLab-SZTAKI/sk
 ```python
 signals = self.app.import_api("signals")
 ```
-Looking at src/server/ext/signals.py, we see that there are two functions that this extension exports, one to create a signal, and one to subscribe to the signal:
+Looking at src/server/ext/signals.py, we see that there are two functions that this extension exports, one to create a signal (which we can then trigger if we need to), and one to subscribe to a signal:
 ```python
 exports = {"get": get_signal, "use": use_signals}
 ```
@@ -10,7 +10,7 @@ The "motion_capture" extension uses `get()` to create a signal that gets emitted
 ```python
 signal = app.import_api("signals").get("motion_capture:frame")
 ```
-`signals.use()` has to be passed a dictionary of signal names and functions, and returns a context manager with the signals. As we can see from the code below, in the aimotionlab extension, we subscribe to three signals: `"motion_capture:frame"`, `"show:upload"` and `"show:start"`. In order to make it possible for us to later have several nested context managers, we use an `ExitStack`, and enter the mentioned context manager like so:
+`signals.use()` has to be passed a dictionary of signal names and functions, and returns a context manager with the signals. As we can see from the code below, in the aimotionlab extension, we subscribe to three signals: `"motion_capture:frame"`, `"show:upload"` and `"show:start"`. In order to make it possible for us to later have several nested context managers, we use an [`ExitStack`](https://docs.python.org/3/library/contextlib.html#contextlib.ExitStack), and enter the mentioned context manager like so:
 ```python
 with ExitStack() as stack:
     # create a dedicated mocap frame handler
@@ -35,8 +35,22 @@ with ExitStack() as stack:
         for port, func in self.port_features.items():
             nursery.start_soon(partial(trio.serve_tcp, handler=func, port=port, handler_nursery=nursery))
 ```
+Unfortunately, since `trio.open_nursery()` is an async context manager, we can't add it to the stack with `stack.enter_context`, we would need an [`AsyncExitStack`](https://docs.python.org/3/library/contextlib.html#contextlib.AsyncExitStack).
 We have not mentioned the use for the last two lines of code; they are discussed in a [different wiki page](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/TCP-Server). Their relevance is merely this: `trio.serve_tcp()` doesn't return. If it did, `nursery` and `stack` would close, and whatever context handlers were stored in `stack` would be lost. Simply put, we would unsubscribe from our signal. If we didn't have this function call at this spot, we would need to call another infinite function, such as `trio.sleep_forever()`.
-When calling `signals.use()`, we provided a dictionary where the values were functions. These are the functions that get called when the signal is received. These functions must take a positional argument (sender), and whatever keyword arguments the signal specifies. In the case of `"motion_capture:frame"`, this keyword argument is `frame` (as can be determined from src/server/ext/motion_capture/extension.py). The partial function `partial(self._on_motion_capture_frame_received, handler=frame_handler, nursery=nursery)` calls `_on_motion_capture_frame_received` with the arguments `handler` and `nursery` already set, so that its signature matches the requirements. This function adds an `AiMotionMocapFrameHandler` object's `notify_frame` method to the nursery. It's worth noting that simply calling the function seems simpler, than adding it to a nursery, however, the function invoked upon receiving a signal has to be synchronous, while the `notify_frame` function is asynchronous. There are two ways to call an asynchronous function from a synchronous function:
+When calling `signals.use()`, we provided a dictionary where the values were functions. These are the functions that get called when each signal is received. These functions must take a positional argument (sender), and whatever keyword arguments the signal specifies. In the case of `"motion_capture:frame"`, this keyword argument is `frame` (as can be determined from src/server/ext/motion_capture/extension.py). The partial function `partial(self._on_motion_capture_frame_received, handler=frame_handler, nursery=nursery)` calls `_on_motion_capture_frame_received` with the arguments `handler` and `nursery` already set, so that its signature matches the requirements. This function adds an `AiMotionMocapFrameHandler` object's `notify_frame` method to the nursery:
+```python
+def _on_motion_capture_frame_received(
+        self,
+        sender,
+        *,
+        frame: "MotionCaptureFrame",
+        handler: AiMotionMocapFrameHandler,
+        nursery: trio.Nursery
+) -> None:
+    crazyflies: List[Crazyflie] = self._crazyflies()
+    nursery.start_soon(handler.notify_frame, frame, crazyflies)
+```
+It's worth noting that simply calling the function seems simpler, than adding it to a nursery, however, the function invoked upon receiving a signal has to be synchronous, while the `notify_frame` function is asynchronous. There are two ways to call an asynchronous function from a synchronous function:
 - trio.run
 - nursery.start_soon
 
@@ -69,7 +83,7 @@ class CrazyflieDronesExtension(UAVExtension[CrazyflieDriver]):
 ....
 ```
 So when we call the imported the `broadcast()` function, it calls the "crazyflie" extension's `broadcaster()` function for every connected crazyradio.
-To sum it up, through the partial function, the extension's `_on_motion_capture_frame_received()` function gets called, which merely invokes the handler's `notify frame()` function. The `notify_frame()` receives a `frame: "MotionCaptureFrame"` object, which stores all the items that the motion capture system recognised as a rigid body. The function checks the items' prefixes, to see if they need to be broadcast to the crazyflies. If the frame included items which are passive objects (identified by `valid_prefixes`), they are appended to a list. This list is either broadcast in chunks of 2 (because the crazyradio can only broadcast 2 pose-type objects at a time), or sent directly to each drone. When broadcasting, we use 'pack' the quaternions into a uint32, where 8 bits are left for each coordinate of the quaternion. This means smaller bandwidth usage, but worse accuracy. In cases where accuracy is key, we will not pack the quaternions, and instead send the packets directly.
+To sum it up, through the partial function, the extension's `_on_motion_capture_frame_received()` function gets called, which merely invokes the handler's `notify frame()` function. The `notify_frame()` receives a `frame: "MotionCaptureFrame"` object, which stores all the items that the motion capture system recognised as a rigid body. The function checks the items' prefixes, to see if they need to be broadcast to the crazyflies. If the frame included items which are passive objects (identified by `valid_prefixes`), they are appended to a list. This list is either broadcast in chunks of 2 (because the crazyradio can only broadcast 2 pose-type objects at a time), or sent directly to each drone. When broadcasting, we 'pack' the quaternions into a uint32, where 8 bits are left for each coordinate of the quaternion. This means smaller bandwidth usage, but worse accuracy. In cases where accuracy is key, we will not pack the quaternions, and instead send the packets directly.
 The port and channel where the packets are broadcast is contained in the skybrushd.jsonc file. We use port 1, since [it is unused in the regular crazyflie firmware](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/crtp/).
 
 It is worth noting that when we are broadcasting packed quaternions, we have the option to broadcast an ID. Normally, the ID is the ID of the UAV, and each drone can decide based on the ID, whether the packet received contains its own information, or not. When we send packets directly, this is not needed, since each drone only receives its own pose. When we are broadcasting a different, passive non-uav object's data to the drones, we could use this ID to select the items we want to use for the drone's control. However, currently we only use one passive object at AiMotionlab, and therefore this ID field could be left unused.
