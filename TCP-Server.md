@@ -94,6 +94,8 @@ Once a command is successfully processed, an acknowledgement is sent to the clie
 3. They check whether the command makes sense in the drone's current state. For example, a takeoff command may not be sent out to an airborne drone.
 4. They call the appropriate function of the uav's [high level commander](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/sensor-to-control/commanders_setpoints/#high-level-commander). These functions only return after awaiting a response from the drone.
 5. They send back an acknowledgement.
+
+These steps can be seen in the code of `takeoff()`: 
 ```python
 async def takeoff(self, arg: bytes):
     try:
