@@ -1,1 +1,0 @@
-An example for a TCP client script is [Palkovits Máté's Demo](https://github.com/AIMotionLab-SZTAKI/Palko_Demo).
