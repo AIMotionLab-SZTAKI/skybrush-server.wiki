@@ -1,6 +1,6 @@
 One of our main goals in designing the "aimotionlab" extension was to provide our own custom interface to the drones, in order to send commands from scripts without resorting to the use of Skybrush Live. For this reason the extension handles several TCP ports which can be used to communicate with the Skybrush server.
 # Port features
-The "aimotionlab" extension has a dictionary `port_features` which maps the port numbers to a callable. The following piece of code listens for connections on the ports, and for each client, launches an instance of the corresponding callable (in the same nursery):
+The "aimotionlab" extension has a dictionary `port_features` which maps the port numbers to callables. The following piece of code listens for connections on the ports, and for each client, launches an instance of the corresponding callable (in the same nursery):
 ```python
 for port, func in self.port_features.items():
     nursery.start_soon(partial(trio.serve_tcp, handler=func, port=port, handler_nursery=nursery))
@@ -53,3 +53,4 @@ socket: trio.SocketStream = await establish_connection_with_handler(drone) # sen
 Note, that for each drone that we want to command, a separate client is connected to the port, and a `trio.SocketStream` is created. This means that the extension doesn't need to parse a client message to determine the drone it's directed at: each `DroneHandler` only receives messages meant for the drone it's responsible for.
 
 ## DroneHandler
+The implementation of this class is found in src/flockwave/server/ext/aimotionlab/drone_handler.py. Inspecing the file, you will find a bit of [monkey patching](https://www.geeksforgeeks.org/monkey-patching-in-python-dynamic-behavior/). In order to change the timeout duration and number of attempts for a command before timeout, we replace the `MemoryHandlerBase._write_chunk` and `MemoryHandlerBase.write` methods with versions of the functions that take extra arguments for `timeout` and `attempts`. These are keyword only arguments, with default values set to the same values that correspond to the `timeout` and `attempts` values that these functions used before. This way, the rest of the Skybrush server won't notice the difference.
