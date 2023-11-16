@@ -110,5 +110,23 @@ async def handle_transmission(self):
         self.print(f"Transmission of trajectory finished.")
         # await self.stream.send_all(b'Transmission of trajectory finished.')
 ```
-Commands coming on the TCP port have a set construction: `b'CMDSTART_command_arg(optional)_EOF'`. The `parse()` method separated the command from the argument, and in `listen()` the appropriate function was called, with the appropriate argument. The argument in case of the upload command, the argument is the trajectory, as if in a [skyc file](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Skyc-files). However, in the case of long trajectories, the command could be long enough to be transmitted in several TCP packets. For this reason, whenever we receive data on the TCP socket, we save if to `stream_data`. `handle_transmission` looks at the data we received, finds the start of the trajectory (marked by `b'{'`, since the trajectory is in json notation), and keeps accepting data on the stream until it finds the standard command closing `b'_EOF'` sequence.
+Commands coming on the TCP port have a set construction: `b'CMDSTART_command_arg(optional)_EOF'`. The `parse()` method separated the command from the argument, and in `listen()` the appropriate function was called, with the appropriate argument. The argument in case of the upload command, the argument is the trajectory, as if in a [skyc file](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Skyc-files). However, in the case of long trajectories, the command could be long enough to be transmitted in several TCP packets. For this reason, whenever we receive data on the TCP socket, we save if to `stream_data`. `handle_transmission` looks at the data we received, finds the start of the trajectory (marked by `b'{'`, since the trajectory is in json notation), and keeps accepting data on the stream until it finds the standard command closing `b'_EOF'` sequence. 
 
+Once the transmission is complete, the trajectory is ready to be uploaded using the `write_safely` function:
+```python
+async def write_safely(self, traj_id: int, handler, data) -> Tuple[bool, Union[int, None]]:
+    start_addr = self.memory_partitions[traj_id]["start"]
+    allowed_size = self.memory_partitions[traj_id]["size"]
+    checksum_length = len(crc32(data))
+    self.print(f"Checksum length: {checksum_length}, data length: {len(data)}, allowed size: {allowed_size}")
+    if (len(data) + checksum_length <= allowed_size) and traj_id != self.active_traj_ID:
+        try:
+            checksum_length = await write_with_checksum(handler, start_addr, data, only_if_changed=True, timeout=1.25, attempts=2)
+            self.print(f"Wrote trajectory to address {start_addr}")
+            return True, start_addr + checksum_length
+        except Exception as exc:
+            self.warning(f"Couldn't write because of this exception: {exc!r}.")
+    return False, None
+```
+The drone's memory is partitioned so that we can upload a new trajectory while the current one is under way. The drone has 4096 bytes' worth of memory by default, although we may increase that to 8 kbytes instead. Any number of trajectories can be defined here, and given an ID with which they can be started. One of our aims with the "aimotionlab" extension was to be able to upload and start new trajectories while there is a trajectory being performed. However, we must avoid writing the trajectory memory belonging to the trajectory in use. We do this in the following way:
+- In the trajectory memory, two partitions are maintained for two separate trajectories. One is going to be the active trajectory we are traversing at a given moment in time, the other is the partition where we are uploading the new upcoming trajectory. This is to avoid writing the 'online' trajectory.
