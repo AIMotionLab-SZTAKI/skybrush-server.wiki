@@ -54,3 +54,61 @@ Note, that for each drone that we want to command, a separate client is connecte
 
 ## DroneHandler
 The implementation of this class is found in src/flockwave/server/ext/aimotionlab/drone_handler.py. Inspecing the file, you will find a bit of [monkey patching](https://www.geeksforgeeks.org/monkey-patching-in-python-dynamic-behavior/). In order to change the timeout duration and number of attempts for a command before timeout, we replace the `MemoryHandlerBase._write_chunk` and `MemoryHandlerBase.write` methods with versions of the functions that take extra arguments for `timeout` and `attempts`. These are keyword only arguments, with default values set to the same values that correspond to the `timeout` and `attempts` values that these functions used before. This way, the rest of the Skybrush server won't notice the difference.
+
+The `DroneHandler`'s main responsibility is to listen on its associated port for commands to send to its supervised drone:
+```python
+async def listen(self):
+    while not self.crashed:
+        if not self.transmission_active:
+            try:
+                self.stream_data: bytes = await self.stream.receive_some()
+                if not self.stream_data:
+                    break
+                cmd, arg = self.parse(self.stream_data)
+                if cmd == b'NO_CMDSTART':
+                    self.print(f"Command is missing standard CMDSTART")
+                    break
+                elif cmd == b'WRONG_CMD':
+                    self.print(f"Command is not found in server side dictionary")
+                    break
+                elif cmd is None:
+                    self.warning(f"None-type command.")
+                    break
+                else:
+                    await self.command(cmd, arg)
+            except Exception as exc:
+                self.warning(f"TCP handler crashed: {exc!r}")
+                break
+```
+`listen` was called by `establish_drone_handler`, meaning that it will run in the same nursery as all the other TCP servers, and also that each instance of `listen` will run concurrently. However, on each port, the commands are received and carried out sequentially.
+Incoming commands are parsed to separate the argument from the command. The commands recognized by the server are stored in the `tcp_command_dict` along with the information of whether they require an argument or not (for example, the command `takeoff` requires a height as its argument, but the command `land` doesn't). This means that if we want to implement a new command on the TCP stream, all we need to do is implement its function and add it to the `tcp_command_dict` dictionary. The currently recognised commands are the following:
+- takeoff: takes off to a certain height if not airborne
+- land: lands the drone if airborne
+- hover: stops the current trajectory and initiates a hover if airborne by starting the 'fallback hover' trajectory, which was uploaded to the drone during the handler's initialization
+- upload: writes a trajectory to the drone's trajectory memory
+- starts: signals the drone to start traversing a previously uploaded trajectory
+
+Once a command is successfully processed, an acknowledgement is sent to the client, which should wait for this response and not send any new commands until the last one is acknowledged. The takeoff, hover, start and land commands are fairly simple, but the process of uploading a trajectory deserve an explanation.
+## The process of uploading a trajectory
+There are two steps to uploading the trajectory to the drone: transmitting the trajectory to the extension from the client, and uploading it to the drone. The transmission is carried out by the `handle_transmission` function:
+```python
+async def handle_transmission(self):
+    # await self.stream.send_all(b'Transmission of trajectory started.')
+    self.print(f"Transmission of trajectory started.")
+    start_index = self.stream_data.find(b'{')
+    # If the command was 'upload', then a json file must follow. If it doesn't (we can't find the beginning b'{'),
+    # then the command or the file was corrupted.
+    if start_index == -1:
+        self.warning("Corrupted trajectory file.")
+    else:
+        self.traj = self.stream_data[start_index:]
+        self.transmission_active = True  # signal we're in the middle of transmission
+        while not self.traj.endswith(b'_EOF'):  # receive data until we see that the file has ended
+            self.traj += await self.stream.receive_some()  # append the new data to the already received data
+        self.traj = self.traj[:-len(b'_EOF')]  # once finished, remove the EOF indicator
+        self.transmission_active = False  # then signal that the transmission has ended
+        self.print(f"Transmission of trajectory finished.")
+        # await self.stream.send_all(b'Transmission of trajectory finished.')
+```
+Commands coming on the TCP port have a set construction: `b'CMDSTART_command_arg(optional)_EOF'`. The `parse()` method separated the command from the argument, and in `listen()` the appropriate function was called, with the appropriate argument. The argument in case of the upload command, the argument is the trajectory, as if in a skyc file.
+
