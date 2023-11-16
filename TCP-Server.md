@@ -30,7 +30,7 @@ When a client script wants to communicate with actual drones, it needs to connec
 - If the drone already has a handler associated with it, is not in the client registry or the request couldn't be parsed into the pattern above, the acknowledgement will be `b'ACK_00'`, which signals failure to establish a handler
 - If the drone is eligible for a handler, the acknowledgement will be `b'ACK_X'` in keeping with the request, and a `DroneHandler` will be appended to `drone_handlers`. In `establish_drone_handler`, the handler's `listen()` method runs in an infinite loop to listen for incoming messages as described in the next chapter. Should the connection with the client script break, `listen()` returns and the handler is removed from the list of handlers.
 
-If a script is in the appropriate network, connects to the appropriate IP and TCP Port and handles the request and acknowledgement messages correctly, it can be written in any language, and do any number of other tasks, since the only connection it has with the "aimotionlab" extension is through the standard TCP interface. An example of connecting to the port is as follows:
+If a script connects to the appropriate IP and TCP Port and handles the request and acknowledgement messages correctly, it can be written in any language, and do any number of other tasks, since the only connection it has with the "aimotionlab" extension is through the standard TCP interface. An example of connecting to the port is as follows:
 ```python
 async def establish_connection_with_handler(drone_id: str):
     drone_stream: trio.SocketStream = await trio.open_tcp_stream("127.0.0.1", PORT)
@@ -80,7 +80,7 @@ async def listen(self):
                 self.warning(f"TCP handler crashed: {exc!r}")
                 break
 ```
-`listen` was called by `establish_drone_handler`, meaning that it will run in the same nursery as all the other TCP servers, and also that each instance of `listen` will run concurrently. However, on each port, the commands are received and carried out sequentially.
+`listen` is called by `establish_drone_handler`, meaning that it will run in the same nursery as all the other TCP servers, and also that each instance of `listen` will run concurrently. However, on each port, the commands are received and carried out sequentially.
 Incoming commands are parsed to separate the argument from the command. The commands recognized by the server are stored in the `tcp_command_dict` along with the information of whether they require an argument or not (for example, the command `takeoff` requires a height as its argument, but the command `land` doesn't). This means that if we want to implement a new command on the TCP stream, all we need to do is implement its function and add it to the `tcp_command_dict` dictionary. The currently recognised commands are the following:
 - takeoff: takes off to a certain height if not airborne
 - land: lands the drone if airborne
@@ -88,7 +88,34 @@ Incoming commands are parsed to separate the argument from the command. The comm
 - upload: writes a trajectory to the drone's trajectory memory
 - starts: signals the drone to start traversing a previously uploaded trajectory
 
-Once a command is successfully processed, an acknowledgement is sent to the client, which should wait for this response and not send any new commands until the last one is acknowledged. The takeoff, hover, start and land commands are fairly simple, but the process of uploading a trajectory deserve an explanation.
+Once a command is successfully processed, an acknowledgement is sent to the client, which should wait for this response and not send any new commands until the last one is acknowledged. The takeoff, hover, start and land commands are fairly simple: 
+1. As functions they take one argument, which will only be used by the appropriate commands (as described in `tcp_command_dict`).
+2. They check whether the argument is sensible, if there is any. For example, the takeoff height may not be higher than the allowed maximum height (1.5m is set currently).
+3. They check whether the command makes sense in the drone's current state. For example, a takeoff command may not be sent out to an airborne drone.
+4. They call the appropriate function of the uav's [high level commander](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/sensor-to-control/commanders_setpoints/#high-level-commander). These functions only return after awaiting a response from the drone.
+5. They send back an acknowledgement.
+```python
+async def takeoff(self, arg: bytes):
+    try:
+        arg = float(arg)
+        if arg < 0.1 or arg > 1.5:
+            arg = 0.5
+            self.warning(f"Takeoff height {arg}m is out of allowed range, taking off to 0.5m instead.")
+        if self.uav._airborne:
+            self.warning(f"Already airborne, takeoff command wasn't dispatched.")
+            self.crashed = True
+        else:
+            await self.uav.takeoff(altitude=arg)
+            self.print(f"Takeoff command dispatched, height={arg}")
+            await self.stream.send_all(b'ACK')  # reply with an acknowledgement
+    except ValueError:
+        self.warning("Takeoff argument is not a float.")
+        self.crashed = True
+    except Exception as exc:
+        self.warning(f"Couldn't take off because of this exception: {exc!r}. ")
+        self.crashed = True
+```
+The process of uploading a trajectory is more complicated, and deserves an explanation.
 ## The process of uploading a trajectory
 There are two steps to uploading the trajectory to the drone: transmitting the trajectory to the extension from the client, and uploading it to the drone. The transmission is carried out by the `handle_transmission` function:
 ```python
@@ -138,4 +165,4 @@ The drone's memory is partitioned so that we can upload a new trajectory while t
 The `write_safely` function above makes sure that these partitions aren't violated. It checks whether we are trying to write to the currently active ID, whether the trajectory fits in the intended partition, and whether the writing was successful (it didn't time out). It returns a tuple of (bool, int) signaling the success of the operation, and the place in the trajectory memory where the trajectory begins. This place differs slightly from the place in memory indicated by the partition, as before the trajectory's data a crc is written. Before writing a new trajectory, the crc may be checked to see if there even is a need to write; we may have already uploaded the trajectory before.
 After the trajectory has been written to the memory, it has to be _defined_. At this step, we should mention that there are two ways crazyflies can represent trajectories in their memory, as mentioned in the [crazyflie's firmware documentation](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/trajectory_formats/). Currently trajectories uploaded via the TPC port can only be defined as compressed, however, this should be updated later on. Once the trajectory's raw data has been uploaded, and it's been defined, it is ready to be started with the start command, as either _relative_ (to the drone's current position) or _absolute_ (in the global coordinate frame used by the drones). This string (relative/absolute) is the argument of a start command. 
 ## Dummy Server && Client
-In the [repository](https://github.com/AIMotionLab-SZTAKI/skybrush-server), you will find a Dummy Server, which you can run as a standalone python script. You can set what drones it should recognise, as if they were the actual drones in the real server's object registry. The Dummy Server handles the same ports as the real server, takes the same commands and replies with the same acknowledgements. You may use this server to test a script's communication before graduating to the actual server and real drones. Client/Client.py is a small example script that sends a few simple commands to drone "06". This script is meant to demonstrate how to connect to the TCP port and how to construct commands. If you would like to use it with the Dummy Server, make sure to set the `PORT` variable to the port number of the Dummy Server. For a more complex example, check out [Palkovits Máté's Demo](https://github.com/AIMotionLab-SZTAKI/Palko_Demo_v2)
+In the [repository](https://github.com/AIMotionLab-SZTAKI/skybrush-server), you will find a Dummy Server, which you can run as a standalone python script. You can set what drones it should recognise, as if they were the actual drones in the real server's object registry. The Dummy Server handles the same ports as the real server, takes the same commands and replies with the same acknowledgements. You may use this server to test a script's communication before graduating to the actual server and real drones. Client/Client.py is a small example script that sends a few simple commands to drone "06". This script is meant to demonstrate how to connect to the TCP port and how to construct commands. If you would like to use it with the Dummy Server, make sure to set the `PORT` variable to the port number of the Dummy Server. For a more complex example, check out [Palkovits Máté's Demo](https://github.com/AIMotionLab-SZTAKI/Palko_Demo_v2).
