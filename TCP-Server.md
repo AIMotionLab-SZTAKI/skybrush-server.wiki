@@ -122,7 +122,6 @@ The process of uploading a trajectory is more complicated, and deserves an expla
 There are two steps to uploading the trajectory to the drone: transmitting the trajectory to the extension from the client, and uploading it to the drone. The transmission is carried out by the `handle_transmission` function:
 ```python
 async def handle_transmission(self):
-    # await self.stream.send_all(b'Transmission of trajectory started.')
     self.print(f"Transmission of trajectory started.")
     start_index = self.stream_data.find(b'{')
     # If the command was 'upload', then a json file must follow. If it doesn't (we can't find the beginning b'{'),
@@ -137,7 +136,6 @@ async def handle_transmission(self):
         self.traj = self.traj[:-len(b'_EOF')]  # once finished, remove the EOF indicator
         self.transmission_active = False  # then signal that the transmission has ended
         self.print(f"Transmission of trajectory finished.")
-        # await self.stream.send_all(b'Transmission of trajectory finished.')
 ```
 Commands coming on the TCP port have a set construction: `b'CMDSTART_command_arg(optional)_EOF'`. The `parse()` method separated the command from the argument, and in `listen()` the appropriate function was called, with the appropriate argument. The argument, in the case of the upload command is the trajectory, as if in a [skyc file](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Skyc-files). However, in the case of long trajectories, the command could be long enough to be transmitted in several TCP packets. For this reason, whenever we receive data on the TCP socket, we save if to `stream_data`. `handle_transmission` looks at the data we received, finds the start of the trajectory (marked by `b'{'`, since the trajectory is in json notation), and keeps accepting data on the stream until it finds the standard command closing `b'_EOF'` sequence. 
 
