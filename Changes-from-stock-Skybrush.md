@@ -23,6 +23,12 @@ The value for "points" is a list of [Bézier control points](https://pomax.githu
 &nbsp;&nbsp;[-0.8, -0.02, 0.98],<br>
 &nbsp;&nbsp;[ [-0.8, 0.53, 1.02], [-0.81, 0.21, 1.0] ]<br>
 ],<br>
+Above you can see two segments. A segment consists of:
+* A timestamp: this is _when_ the segment should end
+* A point: this is _where_ the segment should end
+* A list of points, of variable length. The length may be 0, an empty list, meaning a straight line from the end of the last segment to the end of the current segment. If there are points here, they are the 'middle' control points of the Bézier curve, meaning points that are not the first or last control points.
+
+A way to think of it is: "go to this point, and arrive at this time, using these control points". If we wanted to get the formal Bézier curve of this segment, its control points would be: [the last curve's endpoint, the 'middle' control points, the endpoint]. 
 
 ## Adding POLY4D trajectory representation
 Although this feature was already somewhat present, it was not fully supported in the Skybrush server. As mentioned [in a different wiki page](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/TCP-Server), the crazyflie drones have two trajectory representation: ["compressed", and "raw"](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/trajectory_formats/). The Skybrush server almost exclusively relied on the compressed format, based on [Bézier curves](https://pomax.github.io/bezierinfo/), which we will discuss later in this wiki page. Its relevancy for now is this: the way the control points (coefficients) of Bézier curves have a much more tangible effect on the resulting curve. They each represent a 3D point in space, unlike the coefficients of polynomial curves. This means that whatever accuracy we use to give these points will be the accuracy of the resulting curve. In this case, this is millimeter accuracy and in terms of time, millisecond accuracy, which is fine in some cases, but may cause issues in controls that are very reliant on the continuity of the curve and its derivatives. To this end, we needed to use the raw representation in order to increase accuracy, at the cost of trajectories taking more space in the memory.
