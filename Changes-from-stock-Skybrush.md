@@ -1,1 +1,1 @@
-TBD
+During the development of the "aimotionlab" extension, several changes were made to the Skybrush server _other than the introduction of the extension_. This page discusses these changes.
