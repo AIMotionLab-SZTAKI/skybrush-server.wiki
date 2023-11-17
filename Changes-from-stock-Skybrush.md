@@ -1,1 +1,1 @@
-During the development of the "aimotionlab" extension, several changes were made to the Skybrush server _other than the introduction of the extension_. This page discusses these changes.
+During the development of the "aimotionlab" extension, several changes were made to the Skybrush server _other than the introduction of the extension_. This page discusses these changes. To this end, changes that are an obvious consequence of the extension's introduction (such as the extra settings relating to the extension is skybrushd.jsonc) will not be discussed.
