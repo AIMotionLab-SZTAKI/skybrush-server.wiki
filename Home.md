@@ -114,4 +114,4 @@ available to you; the most frequently used properties and methods of the
 The AIMotionlab extension is responsible for several SZTAKI related features. You can read about each in its own wiki page:
 - Parsing the pose of non-uav objects (not found in `app.object_registry`), and broadcasts them to the crazyflies: [Broadcasting passive objects' pose to the crazyflie drones](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Broadcasting-passive-objects'-pose-to-the-crazyflie-drones)
 - Provides a TCP interface to send commands to uavs from scripts: [TCP Server](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/TCP-Server)
-- Handles controller switches during skyc shows, which is a part of [extending the Skyc file's functionality](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Skyc-files)
+- Handles controller switches during skyc shows, which is a part of [extending the Skyc file's functionality](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Changes-from-stock-Skybrush)
