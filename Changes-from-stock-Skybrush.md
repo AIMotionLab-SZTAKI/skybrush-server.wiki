@@ -23,6 +23,7 @@ The value for "points" is a list of [Bézier control points](https://pomax.githu
 &nbsp;&nbsp;[-0.8, -0.02, 0.98],<br>
 &nbsp;&nbsp;[ [-0.8, 0.53, 1.02], [-0.81, 0.21, 1.0] ]<br>
 ],<br>
+
 Above you can see two segments. A segment consists of:
 * A timestamp: this is _when_ the segment should end
 * A point: this is _where_ the segment should end
