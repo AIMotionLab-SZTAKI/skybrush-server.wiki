@@ -4,7 +4,9 @@ As discussed in a [different wiki page](https://github.com/AIMotionLab-SZTAKI/sk
 ## Skyc files
 Several changes were made to extend the functionality of Skyc files. Before looking at them, let's discuss what Skyc files are.
 
-Skyc files (extension .skyc) are .zip files, which contain the specification of a drone show. They contain metadata about the show in general, the [light program](https://www.bitcraze.io/products/led-ring-deck/) and trajectory for each drone. Of course we are primarily interested in the trajectory, which is stored in a file called trajectory.json for each drone. The file contains a dictionary with the following keys:
+Skyc files (extension .skyc) are .zip files, which contain the specification of a drone show. They contain metadata about the show in general in show.json, notable timestamps in cues.json, and a folder called drones. In drones, there is a subfolder for each drone, the number of which must match the number of drones prescribed in show.json. In these subfolders, there are two .json files each: the trajectory (trajectory.json) and [light program](https://www.bitcraze.io/products/led-ring-deck/) (lights.json). Lights.json may be omitted if no light show is planned.
+### trajectory.json
+The file contains a dictionary with the following keys:
 * "version": currently only trajectories of version 1 are supported
 * "points" the Bezier control points of the curve, which we will discuss before long
 * "takeoffTime": the start time of the trajectory
@@ -30,6 +32,7 @@ Above you can see two segments. A segment consists of:
 * A list of points, of variable length. The length may be 0, an empty list, meaning a straight line from the end of the last segment to the end of the current segment. If there are points here, they are the 'middle' control points of the Bézier curve, meaning points that are not the first or last control points.
 
 A way to think of it is: "go to this point, and arrive at this time, using these control points". If we wanted to get the formal Bézier curve of this segment, its control points would be: [the last curve's endpoint, the 'middle' control points, the endpoint]. 
+### 
 
 ## Adding POLY4D trajectory representation
 Although this feature was already somewhat present, it was not fully supported in the Skybrush server. As mentioned [in a different wiki page](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/TCP-Server), the crazyflie drones have two trajectory representations: ["compressed", and "raw"](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/trajectory_formats/). The Skybrush server almost exclusively relied on the compressed format, based on Bézier curves. This is the reason Skyc files use Bézier curves in their trajectory.json files. As mentioned, the control points (coefficients) of Bézier curves have a much more tangible effect on the resulting curve than polynomial coefficients, since they each represent a 3D point in space. This means that however accurately we represent these points will be the accuracy of the resulting curve. In this case, this is millimeter accuracy and in terms of time, millisecond accuracy, which is fine in some cases, but may cause issues in controls that are very reliant on the continuity of the curve and its derivatives. To this end, we needed to use the raw representation in order to increase accuracy, at the cost of trajectories taking more space in the memory. 
@@ -84,7 +87,7 @@ def encode_trajectory(
 ```
 Evidently, the default value of `traj_type` is set to "COMPRESSED", which leads to the code path used by the stock Skybrush server. This ensures backwards compatibility with older Skyc files. The actual maths of converting Bézier curves into polynomial coefficients happens in `to_poly4d_sequence`, which merely raised an error in the stock Skybrush server before we implemented it. Note, that the compressed representation can only work with [Bézier curves of degree 0, 1, 3 and 7](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/trajectory_formats/). Therefore, the number of inside control points may only be 0, 2 or 6. However, when using POLY4D representation, any number of control points may be given between 0 and 6, and they will be converted to a polynomial of equal degree. Once the trajectory has been uploaded to the drone, and defined with an ID, starting it and traversing it can be handled the same way regardless of type, as this is now the purview of the crazyflie firmware.
 ## Yaw trajectories
-As the purpose of the Skybrush server was to handle a large amount of drones for large shows, it wasn't a requirement to make it possible to give heading to the drones. This is another way we have extended the functionality of the Skybrush server: should a trajectory specification have coordinates that are 4-dimensional instead of 3, the server automatically assumes that the fourth coordinate is referring to the heading, in degrees. <br>
+As the purpose of the Skybrush server was to handle a large amount of drones for large shows, especially light shows, it wasn't a requirement to make it possible to give heading to the drones. This is another way we have extended the functionality of the Skybrush server: should a trajectory specification have coordinates that are 4-dimensional instead of 3, the server automatically assumes that the fourth coordinate is referring to the heading, in degrees. <br>
 The Bézier curves describing the trajectories have so far been of type `TrajectorySegment`, which has a field called `points` of type `List[Point]`. In order to not cause incompatibility with operations using a `TrajectorySegment`'s `points`, instead of broadening the definition of `Point` to 4D from 3D, we handle the headings separately:
 ```python
 @dataclass(frozen=True)
@@ -108,5 +111,6 @@ class TrajectorySegment:
     handle the yaw trajectory where needed."""
 ...
 ```
+`yaws` gets initialized as None, therefore which we can use as a check to see if there are headings given, whenever we need to process a trajectory (such as in `encoder.iter_encode_multiple_segments` and  in `to_poly4d_sequence` in `encode_trajectory`). Note, that headings should be given as degrees in trajectory.json files. When it comes to a skyc file, 
 
 
