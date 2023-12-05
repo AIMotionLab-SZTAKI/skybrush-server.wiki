@@ -87,7 +87,7 @@ def encode_trajectory(
     return result
 ```
 Evidently, the default value of `traj_type` is set to "COMPRESSED", which leads to the code path used by the stock Skybrush server. This ensures backwards compatibility with older Skyc files. The actual maths of converting Bézier curves into polynomial coefficients happens in `to_poly4d_sequence`, which merely raised an error in the stock Skybrush server before we implemented it. Note, that the compressed representation can only work with [Bézier curves of degree 0, 1, 3 and 7](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/trajectory_formats/). Therefore, the number of inside control points may only be 0, 2 or 6. However, when using POLY4D representation, any number of control points may be given between 0 and 6, and they will be converted to a polynomial of equal degree. Once the trajectory has been uploaded to the drone, and defined with an ID, starting it and traversing it can be handled the same way regardless of type, as this is now the purview of the crazyflie firmware.
-<br>Note, that when controlling the drones via the "aimotionlab" extension's [TCP Server](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/TCP-Server), POLY4D representation has not been implemented. In other words, as of the writing of this wiki, this is a .skyc file only feature.
+<br>Note, that when controlling the drones via the "aimotionlab" extension's [TCP Server](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/TCP-Server), we can also choose between polynomial and compressed representations.
 ## Yaw trajectories
 As the purpose of the Skybrush server was to handle a large amount of drones for large shows, especially light shows, it wasn't a requirement to make it possible to give heading to the drones. This is another way we have extended the functionality of the Skybrush server: should a trajectory specification have coordinates that are 4-dimensional instead of 3, the server automatically assumes that the fourth coordinate is referring to the heading, in degrees. <br>
 The Bézier curves describing the trajectories have so far been of type `TrajectorySegment`, which has a field called `points` of type `List[Point]`. In order to not cause incompatibility with operations using a `TrajectorySegment`'s `points`, instead of broadening the definition of `Point` to 4D from 3D, we handle the headings separately:
@@ -114,9 +114,20 @@ class TrajectorySegment:
 ...
 ```
 `yaws` gets initialized as None, therefore which we can use as a check to see if there are headings given, whenever we need to process a trajectory (such as in `encoder.iter_encode_multiple_segments` and  in `to_poly4d_sequence` in `encode_trajectory`). Note, that headings should be given as degrees in trajectory.json files. When it comes to a skyc file, as mentioned earlier, during the 'preflight check' phase of a show upload, the home position for each drone is verified, to avoid crashes. Similarly, the orientation of the drone is also checked: we may provide an additional dictionary item in an element of swarm["drones"], called "startYaw". The orientation of the drone has to be within 15 degrees of this heading for the preflight check to pass. If no "startYaw" is provided, it is presumed to be 0 degrees.
-## Controller switches
-When it comes to trajectories with distinct phases (like the AiMotionlab transportation demo), different controllers may be desirable for each part of the trajectory. This information is stored in show.json for each drone, in a dictionary item: 
-<br>`"controllers": [[22.004,6], [26.004,8]]`. For each item in the list, when the drone show reaches that timestamp, the given controller is set for the given drone. To this end, a signal is generated during a show upload (when the skybrush server uploads the contents of trajectory.json files to the drones), and at the show's start: 
+## Parameters
+When it comes to trajectories with distinct phases (like the AiMotionlab transportation demo), different controllers may be desirable for each part of the trajectory. What controller is used is a [parameter of the drone](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/userguides/logparam/), i.e. this is a specific case of changing parameters during a show. This information is stored in show.json for each drone, in a dictionary item: 
+<br>`"parameters": [
+            [
+              10.0,
+              "stabilizer.controller",
+              2
+            ],
+            [
+              15.0,
+              "stabilizer.controller",
+              1
+            ]
+          ]`. For each item in the list, when the drone show reaches that timestamp, the given parameter is set to the given value for the given drone. To this end, a signal is generated during a show upload (when the skybrush server uploads the contents of trajectory.json files to the drones), and at the show's start: 
 ```python
 async def handle_command___show_upload(self, uav: "CrazyflieUAV", *, show):
     """Handles a drone show upload request for the given UAV.
@@ -124,15 +135,11 @@ async def handle_command___show_upload(self, uav: "CrazyflieUAV", *, show):
         show: the show data
     """
     await uav.upload_show(show, remember=True)
-    if self.preferred_controller is not None:
-        await uav.set_parameter(
-            "stabilizer.controller", int(self.preferred_controller)
-        )
-    controllers = show.get("controllers", None)
+    parameters = show.get("parameters", None)
     assert self.app is not None
-    controllers = (uav.id, controllers)
+    parameters = (uav.id, parameters)
     upload_signal = self.app.import_api("signals").get("show:upload")
-    upload_signal.send(self, controllers=controllers)
+    upload_signal.send(self, parameters=parameters)
 ...
 async def _start_show_when_needed(self) -> None:
     assert self.app is not None
@@ -146,48 +153,30 @@ async def _start_show_when_needed(self) -> None:
     ...
 
 ```
-Signals are a part of the ["signals" extension](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Broadcasting-passive-objects'-pose-to-the-crazyflie-drones), used for communication between extensions. The first signal is called "show:upload", which calls the function subscribed to it with the parameter `controllers` extracted from show.json.The second signal is called "show:start", which doesn't pass any extra arguments to subscribed function. In the "aimotionlab" extension, we subscribe to these signals with the following functions:
+Signals are a part of the ["signals" extension](https://github.com/AIMotionLab-SZTAKI/skybrush-server/wiki/Broadcasting-passive-objects'-pose-to-the-crazyflie-drones), used for communication between extensions. The first signal is called "show:upload", which calls the function subscribed to it with the parameter `parameters` extracted from show.json.The second signal is called "show:start", which doesn't pass any extra arguments to subscribed function. In the "aimotionlab" extension, we subscribe to these signals with the following functions:
 ```python
-def _on_show_upload(self, sender, controllers):
-    if controllers[1] is None:
-        if controllers[0] in self.controller_switches:
-            del self.controller_switches[controllers[0]]
-            self.log.warning(f"Previously saved controller switch deleted for drone {controllers[0]}")
-        else:
-            pass
-    else:
-        self.log.warning(f"Controller switches detected for drone {controllers[0]}")
-        self.controller_switches[controllers[0]] = controllers[1]
+def _on_show_upload(self, sender, parameters):
+    # Note: this gets called once for each drone
+    self.parameters[parameters[0]] = parameters[1]
+    if parameters[1] is not None:
+        self.log.warning(f"Controller switches detected for drone {parameters[0]}.")
 ...
 def _on_show_start(self, sender, *, nursery):
-    if len(self.controller_switches) > 0:
-        start_time = trio.current_time()
-        # save this so we can clear self.controller_switches and avoid 'leftover' switches from previous uploads.
-        # In other words, if we want to include controller switches, we must do a fresh upload before a show start
-        controller_switches = deepcopy(self.controller_switches)
-        self.controller_switches = {}
-        self.log.warning(f"Controller switches cleared!")
-        for uav_id in controller_switches.keys():
+    for uav_id, parameters in self.parameters.items():
+        if parameters is not None:
             uav: CrazyflieUAV = self.app.object_registry.find_by_id(uav_id)
-            controller_switches = [[start_time + controller_switch[0], controller_switch[1]] for controller_switch in
-                                   controller_switches[uav_id]]
-            nursery.start_soon(self._perform_controller_switches, uav, controller_switches)
+            nursery.start_soon(self._send_parameters, uav, parameters)
 ```
-The first function saves the information of `controllers` in the extension's instance, to be used when starting the show. The second function clears the controller switches from the extension, and starts a process that dispatches the controller switches:
+The first function saves the information of `parameters` in the extension's instance, to be used when starting the show. The second function starts a process that dispatches the parameters:
 ```python
-async def _perform_controller_switches(self, uav: CrazyflieUAV, switches):
+async def _send_parameters(self, uav: CrazyflieUAV, parameters):
+    start_time = trio.current_time()
     if uav.is_in_drone_show_mode:
-        for switch in switches:
-            switch_time = switch[0]
-            switch_controller = switch[1]
-            await sleep_until(switch_time)
-            if uav.is_running_show and uav._airborne:
-                await uav.set_parameter("stabilizer.controller", switch_controller)
-    else:
-        return
+        for t, parameter, value in parameters:
+            await sleep_until(start_time + t)
+            self.log.info(f"set param {parameter} to {value} for drone {uav.id}")
+            await uav.set_parameter(parameter, value)
 ```
 A few things to note about these functions:
-* The controller switches are only available for skyc shows, as they must be specified in show.json. They may, after all, be independent from the trajectory itself: the same trajectory can be traversed with any number of controller configurations.
-* Controller switches are uploaded whenever the trajectory is uploaded to the drone. They are cleared when the trajectory is started. This is to avoid starting a trajectory with controller switches not designed for it. If the show start didn't clear the controller, and we uploaded a show without trajectories (that doesn't overwrite the controller switches), the controllers could be switched unexpectedly. 
-* A 'controller switch' is just a setting of a parameter among the [crazyflie parameters](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/userguides/logparam/). In the long term, it is planned to generalize this into a framework where we could provide a clean way of setting timestamps for any parameter to be changed (for example, start logging a certain number of seconds after takeoff, then stop logging after landing).
-
+* The parameter switches must be specified in show.json, _not in trajectory.json_. They may, after all, be independent from the trajectory itself: the same trajectory can be traversed with any number of parameter configurations.
+* Parameter switches are uploaded whenever the trajectory is uploaded to the drone. They are cleared when a different skyc file is uploaded. This is to avoid starting a trajectory with controller switches not designed for it.
